@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-backstage",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "description": "Session backstage panel: live plan progress, current and next step, token usage, and context events in the right sidebar.",
   "type": "module",
   "license": "MIT",

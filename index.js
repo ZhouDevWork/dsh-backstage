@@ -1,8 +1,8 @@
 /**
  * Backstage host half: folds the live turn / step / tool / todo events of every
  * session into one client-visible projection, `backstageActivity`, so the panel
- * can say what the agent is doing now, which files it wrote, and how far the
- * task list has actually moved.
+ * can say what the agent is doing now, which files it wrote, which tools it ran,
+ * and how far the task list has actually moved.
  *
  * The fold is deliberately tiny and purely additive: it never rewrites the
  * session log and it degrades to `idle` when a build emits no step events.
@@ -18,10 +18,13 @@ export const inject = ['sessionProjections']
 export const PROJECTION_KEY = 'backstageActivity'
 
 /** Bumped whenever the folded state's shape or meaning changes. */
-const STATE_VERSION = 2
+const STATE_VERSION = 3
 
 /** Newest-last cap for the file ledger; older entries fall off. */
 const MAX_FILES = 60
+
+/** Newest-last cap for the tool ledger; older entries fall off. */
+const MAX_TOOLS = 50
 
 /** Longest purpose line kept for one file, in characters. */
 const PURPOSE_LIMIT = 120
@@ -33,6 +36,7 @@ const EMPTY = Object.freeze({
   tool: null,
   stepTokens: Object.freeze({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
   files: Object.freeze([]),
+  tools: Object.freeze([]),
   todoTurn: null,
   lastEndedTurn: null,
 })
@@ -116,6 +120,111 @@ function purposeOf(content, path) {
   if (ext === '.js' && /__ModuleLoader__/.test(body)) return 'DSH 浏览器端插件模块'
   if (ext === '.js' && /sessionProjections|export\s+const\s+inject/.test(body)) return 'DSH 宿主端插件模块'
   return base
+}
+
+
+/** Longest detail line kept for one tool call, in characters. */
+const TOOL_LIMIT = 160
+
+/** Clamp one tool detail line. */
+function clipTool(text) {
+  const line = String(text).replace(/\s+/g, ' ').trim()
+  if (line.length <= TOOL_LIMIT) return line
+  return line.slice(0, TOOL_LIMIT - 1) + '…'
+}
+
+/** First string value among the given argument keys. */
+function argText(args, keys) {
+  if (!args) return ''
+  for (const key of keys) {
+    const value = args[key]
+    if (typeof value === 'string' && value) return value
+  }
+  return ''
+}
+
+/** Path-ish argument of a tool call. */
+function argPath(args) {
+  return argText(args, ['file_path', 'path', 'target', 'url'])
+}
+
+/**
+ * One-line Chinese description of what a tool call is about to do: the shell
+ * command for a terminal tool, the file for a file tool, the action and target
+ * for a registry tool, and the first real argument for anything else.
+ */
+function toolDetail(name, args) {
+  const tool = String(name || '').toLowerCase()
+  if (!args) return ''
+  if (tool.includes('bash') || tool === 'shell' || tool.includes('terminal')) {
+    const command = argText(args, ['command', 'cmd', 'script'])
+    return command ? '执行 ' + clipTool(command) : ''
+  }
+  if (tool.includes('write')) return '写入 ' + (argPath(args) || '文件')
+  if (tool.includes('edit')) return '修改 ' + (argPath(args) || '文件')
+  if (tool.includes('read') || tool.includes('inspect')) return '读取 ' + (argPath(args) || '文件')
+  if (tool.includes('grep')) {
+    const pattern = argText(args, ['pattern', 'query'])
+    return pattern ? '搜索 ' + clipTool(pattern) : ''
+  }
+  if (tool.includes('glob')) {
+    const pattern = argText(args, ['pattern'])
+    return pattern ? '查找 ' + clipTool(Array.isArray(pattern) ? pattern.join(' ') : pattern) : ''
+  }
+  if (tool === 'plugin_manager') {
+    const action = argText(args, ['action'])
+    const target = argText(args, ['target'])
+    return (action ? '插件：' + action : '插件操作') + (target ? ' ' + target : '')
+  }
+  if (tool.includes('subagent') || tool.includes('workflow')) return argText(args, ['description', 'prompt'])
+  if (tool.includes('job_')) return '任务 ' + (argText(args, ['job_id']) || '')
+  if (tool.includes('todo')) {
+    const items = Array.isArray(args.todos) ? args.todos : []
+    return items.length ? items.length + ' 项待办' : '更新任务清单'
+  }
+  const first = argText(args, ['command', 'query', 'pattern', 'description', 'path', 'file_path', 'prompt'])
+  if (first) return clipTool(first)
+  for (const value of Object.values(args)) {
+    if (typeof value === 'string' && value) return clipTool(value)
+    if (typeof value === 'number' || typeof value === 'boolean') return clipTool(String(value))
+  }
+  return ''
+}
+
+/** Push one tool call into the ledger; re-running the same call replaces it. */
+function recordTool(state, data) {
+  const id = typeof data.callId === 'string' && data.callId ? data.callId : null
+  const name = typeof data.name === 'string' && data.name ? data.name : 'tool'
+  const detail = toolDetail(name, parseArguments(data.arguments))
+  const entry = {
+    id,
+    name,
+    detail,
+    turn: state.turn,
+    step: state.step,
+    status: 'running',
+  }
+  const kept = id ? state.tools.filter((tool) => tool.id !== id) : state.tools.slice()
+  kept.push(entry)
+  return kept.slice(-MAX_TOOLS)
+}
+
+/** Mark one finished tool call; unknown ids leave the ledger untouched. */
+function settleTool(state, data) {
+  const id = typeof data.callId === 'string' ? data.callId : null
+  const failed = data.isError === true || (data.error !== undefined && data.error !== null)
+  const status = failed ? 'error' : 'ok'
+  let changed = false
+  const tools = state.tools.map((tool) => {
+    if (changed) return tool
+    if (id ? tool.id === id : tool.status === 'running') {
+      changed = true
+      return { ...tool, status }
+    }
+    return tool
+  })
+  if (!changed) return state.tools
+  return tools
 }
 
 /** Parse one tool call's raw JSON arguments without throwing on partial input. */
@@ -205,11 +314,15 @@ function fold(state, event) {
         phase: 'tool',
         tool: typeof data.name === 'string' && data.name ? data.name : null,
       }
+      const withTool = { ...named, tools: recordTool(named, data) }
       const content = writtenContent(parseArguments(data.arguments))
-      return content === null ? named : recordFile(named, parseArguments(data.arguments), content)
+      return content === null ? withTool : recordFile(withTool, parseArguments(data.arguments), content)
     }
-    case 'tool/result':
-      return state.phase === 'idle' ? state : { ...state, phase: 'thinking', tool: null }
+    case 'tool/result': {
+      const tools = settleTool(state, data)
+      const base = state.phase === 'idle' ? state : { ...state, phase: 'thinking', tool: null }
+      return tools === state.tools ? base : { ...base, tools }
+    }
     case 'step/end':
       return { ...state, phase: 'thinking', tool: null }
     case 'turn/end':

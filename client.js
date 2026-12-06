@@ -38,6 +38,10 @@ window.__ModuleLoader__.load({
       'files.col.name': '生成文件',
       'files.col.purpose': '文件作用',
       'files.noPurpose': '（未提供说明）',
+      'section.tools': '后台工具',
+      'tools.count': '{n} 次调用',
+      'tools.empty': '本会话还没有调用工具。',
+      'tools.step': '第 {step} 步',
       'progress.cleared': '任务已全部完成，清单已自动清除',
       'progress.clearedHint': '本次 {total} 项全部完成；下一次任务开始时会重新生成清单。',
       'section.tokens': 'Token 统计',
@@ -70,6 +74,7 @@ window.__ModuleLoader__.load({
       'exec.planDone': '整体完成 {pct}%',
       'exec.opTool': '正在调用工具 {tool}（第 {step} 步）',
       'exec.opToolPlain': '正在调用工具 {tool}',
+      'exec.opToolDetail': '正在调用 {tool}：{detail}',
       'exec.opThinking': '模型正在生成（第 {step} 步）',
       'exec.opThinkingPlain': '模型正在生成回复',
       'progress.running': '进行中',
@@ -105,6 +110,10 @@ window.__ModuleLoader__.load({
       'files.col.name': 'File',
       'files.col.purpose': 'Purpose',
       'files.noPurpose': '(no description)',
+      'section.tools': 'Tools',
+      'tools.count': '{n} calls',
+      'tools.empty': 'No tool calls in this session yet.',
+      'tools.step': 'step {step}',
       'progress.cleared': 'Every task is done; the list was cleared',
       'progress.clearedHint': 'All {total} tasks finished; a new list appears with the next task.',
       'section.tokens': 'Tokens',
@@ -137,6 +146,7 @@ window.__ModuleLoader__.load({
       'exec.planDone': '{pct}% of the plan done',
       'exec.opTool': 'Running tool {tool} (step {step})',
       'exec.opToolPlain': 'Running tool {tool}',
+      'exec.opToolDetail': 'Running {tool}: {detail}',
       'exec.opThinking': 'Model is generating (step {step})',
       'exec.opThinkingPlain': 'Model is generating a reply',
       'progress.running': 'running',
@@ -219,6 +229,15 @@ window.__ModuleLoader__.load({
 .bs-file-act.new{color:var(--dsw-alias-state-business-primary,#3b82f6)}
 .bs-file-path{flex:1 1 auto;min-width:0;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:11.5px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bs-file-tok{flex:none;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.bs-tools{display:flex;flex-direction:column;gap:2px;width:100%}
+.bs-tool{display:flex;align-items:baseline;gap:6px;padding:3px 0;border-bottom:1px solid var(--dsw-alias-border-l2);min-width:0}
+.bs-tool:last-child{border-bottom:none}
+.bs-tool-dot{flex:none;width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-tertiary);align-self:center}
+.bs-tool.running .bs-tool-dot{background:var(--dsw-alias-state-business-primary,#3b82f6);box-shadow:0 0 0 2px color-mix(in srgb,var(--dsw-alias-state-business-primary,#3b82f6) 20%,transparent)}
+.bs-tool.error .bs-tool-dot{background:var(--dsw-alias-state-error-primary,#ef4444)}
+.bs-tool-name{flex:none;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:10.5px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-card-tile-fill);border-radius:3px;padding:0 4px;line-height:16px}
+.bs-tool-detail{flex:1 1 auto;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bs-tool-step{flex:none;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:10px;color:var(--dsw-alias-label-caption)}
 .bs-file-why{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .bs-hint{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-caption,var(--dsw-alias-label-tertiary))}
 .bs-now{display:flex;flex-direction:column;gap:4px;margin-top:3px}
@@ -422,6 +441,8 @@ window.__ModuleLoader__.load({
       const pct = total ? Math.round((done / total) * 100) : 0;
       const files = live && Array.isArray(live.files) ? live.files : [];
       const filesTokens = files.reduce((sum, file) => sum + (typeof file.tokens === 'number' ? file.tokens : 0), 0);
+      const tools = live && Array.isArray(live.tools) ? live.tools : [];
+      const runningTool = tools.filter((tool) => tool.status === 'running').slice(-1)[0] || null;
       const cleared = total > 0 && done === total && !running;
 
       const used = usage || {};
@@ -453,9 +474,11 @@ window.__ModuleLoader__.load({
       const opText = !running
         ? (current ? current.content : t('exec.idle'))
         : live && live.phase === 'tool'
-          ? (liveStep
-            ? t('exec.opTool', { tool: live.tool || t('label.unknown'), step: liveStep })
-            : t('exec.opToolPlain', { tool: live.tool || t('label.unknown') }))
+          ? (runningTool && runningTool.detail
+            ? t('exec.opToolDetail', { tool: runningTool.name, detail: runningTool.detail })
+            : liveStep
+              ? t('exec.opTool', { tool: live.tool || t('label.unknown'), step: liveStep })
+              : t('exec.opToolPlain', { tool: live.tool || t('label.unknown') }))
           : live && live.phase === 'thinking'
             ? (liveStep ? t('exec.opThinking', { step: liveStep }) : t('exec.opThinkingPlain'))
             : (current ? current.content : t('exec.wait'));
@@ -550,6 +573,22 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'bs-file-tok' }, fmtTokens(file.tokens)))),
                 h('div', { className: 'bs-fc bs-fwhy', title: file.path }, file.purpose || t('files.noPurpose')))))
             : h('div', { className: 'bs-empty' }, t('files.empty'))),
+
+        h(Card, {
+          title: t('section.tools'),
+          meta: tools.length ? t('tools.count', { n: tools.length }) : null,
+        },
+          tools.length
+            ? h('div', { className: 'bs-tools' }, tools.slice().reverse().map((tool, index) => h('div', {
+              key: index,
+              className: 'bs-tool ' + (tool.status === 'running' ? 'running' : tool.status === 'error' ? 'error' : 'done'),
+              title: tool.detail,
+            },
+              h('span', { className: 'bs-tool-dot', 'aria-hidden': true }),
+              h('span', { className: 'bs-tool-name' }, tool.name),
+              h('span', { className: 'bs-tool-detail' }, tool.detail || ''),
+              tool.step ? h('span', { className: 'bs-tool-step' }, t('tools.step', { step: tool.step })) : null)))
+            : h('div', { className: 'bs-empty' }, t('tools.empty'))),
 
         h(Card, {
           title: t('section.tokens'),
