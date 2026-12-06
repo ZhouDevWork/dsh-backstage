@@ -1,0 +1,5 @@
+# Backstage bundle patch: insert one host row. The panel itself lives in the
+# browser half, so the host side only needs its entry to exist.
+- insert:
+    - id: dsh-backstage
+      name: '@local/dsh-backstage'

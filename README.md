@@ -1,0 +1,96 @@
+# dsh-backstage
+
+DeepSeek Harness（DSH）插件：把当前会话的「后台状态」做成一个可视化面板，放进右侧栏随时看。
+
+> A DSH plugin that puts the session's backstage state — plan progress, current/next step, token usage, context events — into the right sidebar.
+
+## 面板内容
+
+| 区域 | 显示什么 | 数据来源 |
+| --- | --- | --- |
+| 基本信息 | 会话标题、运行/空闲、模型（provider · model · 推理强度）、session、轮次/步骤、耗时 | `title` `modelSelection` `sessionStats` `useSession` |
+| 进度 | `已完成 X / Y`、剩余 N 项、进度条、逐条任务 ✓ / ◐ / ○ | `todos` |
+| 执行中 & 下一步 | 正在执行：in_progress 任务，否则「等待模型响应」/「空闲」；下一步：首个 pending 任务 | `todos` + running |
+| Token 统计 | 未命中输入 / 输出 / 缓存写 / 缓存读 / 合计、缓存命中率、上下文窗口占用条（≥70% 变黄、≥90% 变红） | `tokenUsage` `contextPressure` |
+| 上下文事件 | 最近 8 轮用户提问 + 助手回复摘要（倒序，2 行截断） | `turnOutline` |
+
+空状态有占位文案，不会出现空白卡片。样式全部使用 DSH 主题 token（`--dsw-alias-*`），跟随深色/浅色主题切换；中英文均已注册。
+
+## 两个入口
+
+1. **会话标题右侧的仪表盘按钮**：显示实时进度 `已完成/总数`，点击直接打开面板。
+2. **右侧栏顶部的 `+` → 后台任务面板**。
+
+## 安装
+
+需要 DSH 0.1.0-rc.5 或更高版本（面板依赖 `ui-sidebar-right` 与 `token-meter`，二者随 DSH 内置）。
+
+### 方式一：从 GitHub 安装（推荐）
+
+在 DSH 里让助手执行：
+
+```
+plugin_manager action=install_bundle target="github:ZhouDevWork/dsh-backstage"
+```
+
+或者用命令行（等价于 `pnpm add`）：
+
+```bash
+pnpm add github:ZhouDevWork/dsh-backstage
+```
+
+### 方式二：克隆后从本地目录安装
+
+```bash
+git clone https://github.com/ZhouDevWork/dsh-backstage.git
+```
+
+然后：
+
+```
+plugin_manager action=install_bundle target="<克隆下来的目录绝对路径>"
+```
+
+本地目录是软链接安装，改代码后刷新页面即生效，适合二次开发。
+
+### 方式三：图形界面
+
+**Plugins → Add plugin**，选择克隆下来的目录。
+
+安装完成后刷新页面（Ctrl+R），在右侧栏 `+` 里选择「后台任务面板」。
+
+## 卸载
+
+```
+plugin_manager action=remove_bundle target="@local/dsh-backstage"
+```
+
+## 开发
+
+插件是**零构建**的纯 JS 浏览器模块：`client.js` 直接通过 `window.__ModuleLoader__.load({ id, factory })` 注册，React 由 DSH 客户端提供，不需要打包器。
+
+- `index.js` — 宿主半（空实现，面板完全在浏览器侧）。
+- `client.js` — 全部逻辑：注册 tab 类型 `backstage`、面板 body、表头按钮。
+- `locale/en.json`、`locale/zh.json` — 插件市场展示用的标题与描述。
+- `cordis.patch.yml` — bundle 插入行。
+
+修改后刷新页面即可看到效果；面板内的运行时文案在 `client.js` 顶部的 `ZH` / `EN` 字典里。
+
+## 文件结构
+
+```
+dsh-backstage/
+├── package.json
+├── cordis.patch.yml
+├── index.js          # host half (no-op)
+├── client.js         # browser module: tab type + panel + header action
+├── icon.svg
+├── locale/
+│   ├── en.json
+│   └── zh.json
+└── README.md
+```
+
+## License
+
+MIT
