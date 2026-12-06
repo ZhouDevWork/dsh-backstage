@@ -35,6 +35,9 @@ window.__ModuleLoader__.load({
       'files.create': '新建',
       'files.update': '修改',
       'files.empty': '本会话还没有写入文件。',
+      'files.col.name': '生成文件',
+      'files.col.purpose': '文件作用',
+      'files.noPurpose': '（未提供说明）',
       'progress.cleared': '任务已全部完成，清单已自动清除',
       'progress.clearedHint': '本次 {total} 项全部完成；下一次任务开始时会重新生成清单。',
       'section.tokens': 'Token 统计',
@@ -99,6 +102,9 @@ window.__ModuleLoader__.load({
       'files.create': 'new',
       'files.update': 'edit',
       'files.empty': 'No files written in this session yet.',
+      'files.col.name': 'File',
+      'files.col.purpose': 'Purpose',
+      'files.noPurpose': '(no description)',
       'progress.cleared': 'Every task is done; the list was cleared',
       'progress.clearedHint': 'All {total} tasks finished; a new list appears with the next task.',
       'section.tokens': 'Tokens',
@@ -202,10 +208,11 @@ window.__ModuleLoader__.load({
 .bs-cleared{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-card-tile-fill,rgba(128,128,128,.1))}
 .bs-cleared-h{font-size:12px;color:var(--dsw-alias-label-primary)}
 .bs-cleared-s{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
-.bs-files{display:flex;flex-direction:column;gap:7px}
-.bs-file{display:flex;flex-direction:column;gap:2px;padding-bottom:7px;border-bottom:1px dashed var(--dsw-alias-border-l1,rgba(128,128,128,.2))}
-.bs-file:last-child{padding-bottom:0;border-bottom:0}
-.bs-file-row{display:flex;align-items:center;gap:6px}
+.bs-ftable{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);column-gap:10px}
+.bs-fh{padding-bottom:4px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.2));font-size:10.5px;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary)}
+.bs-fc{display:flex;align-items:flex-start;padding:5px 0;border-bottom:1px dashed var(--dsw-alias-border-l1,rgba(128,128,128,.16));font-size:11.5px;line-height:1.4;min-width:0}
+.bs-fname{align-items:center;gap:5px;overflow:hidden}
+.bs-fwhy{color:var(--dsw-alias-label-tertiary);word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .bs-file-act{flex:none;padding:0 4px;border-radius:3px;background:var(--dsw-alias-card-tile-fill,rgba(128,128,128,.12));font-size:9.5px;color:var(--dsw-alias-label-secondary)}
 .bs-file-act.new{color:var(--dsw-alias-state-business-primary,#3b82f6)}
 .bs-file-path{flex:1 1 auto;min-width:0;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:11.5px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -525,13 +532,16 @@ window.__ModuleLoader__.load({
           meta: files.length ? t('files.count', { n: files.length, tokens: fmtTokens(filesTokens) }) : null,
         },
           files.length
-            ? h('div', { className: 'bs-files' }, files.slice().reverse().map((file, index) => h('div', { key: index, className: 'bs-file' },
-              h('div', { className: 'bs-file-row' },
-                h('span', { className: 'bs-file-act ' + (file.action === 'create' ? 'new' : 'edit') },
-                  file.action === 'create' ? t('files.create') : t('files.update')),
-                h('span', { className: 'bs-file-path', title: file.path }, shortPath(file.path)),
-                h('span', { className: 'bs-file-tok' }, fmtTokens(file.tokens))),
-              file.purpose ? h('div', { className: 'bs-file-why' }, file.purpose) : null)))
+            ? h('div', { className: 'bs-ftable' },
+              h('div', { className: 'bs-fh' }, t('files.col.name')),
+              h('div', { className: 'bs-fh' }, t('files.col.purpose')),
+              files.slice().reverse().map((file, index) => h(React.Fragment, { key: index },
+                h('div', { className: 'bs-fc bs-fname' },
+                  h('span', { className: 'bs-file-act ' + (file.action === 'create' ? 'new' : 'edit') },
+                    file.action === 'create' ? t('files.create') : t('files.update')),
+                  h('span', { className: 'bs-file-path', title: file.path }, shortPath(file.path)),
+                  h('span', { className: 'bs-file-tok' }, fmtTokens(file.tokens))),
+                h('div', { className: 'bs-fc bs-fwhy', title: file.path }, file.purpose || t('files.noPurpose')))))
             : h('div', { className: 'bs-empty' }, t('files.empty'))),
 
         h(Card, {
