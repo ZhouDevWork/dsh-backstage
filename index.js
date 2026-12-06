@@ -50,16 +50,32 @@ function clip(text) {
   return line.slice(0, PURPOSE_LIMIT - 1) + '…'
 }
 
-/**
- * One-line purpose for a generated file, read from the file itself: its leading
- * comment or heading, else its first meaningful line.
- */
-function purposeOf(content) {
+/** Chinese type label per extension, used when the file cannot describe itself. */
+const TYPE_PURPOSE = {
+  '.js': 'JavaScript 脚本',
+  '.mjs': 'JavaScript 模块',
+  '.cjs': 'CommonJS 模块',
+  '.ts': 'TypeScript 源码',
+  '.tsx': 'React 组件',
+  '.jsx': 'React 组件',
+  '.py': 'Python 脚本',
+  '.ps1': 'PowerShell 脚本',
+  '.sh': 'Shell 脚本',
+  '.json': 'JSON 配置',
+  '.yml': 'YAML 配置',
+  '.yaml': 'YAML 配置',
+  '.toml': 'TOML 配置',
+  '.md': 'Markdown 文档',
+  '.html': 'HTML 页面',
+  '.css': '样式表',
+  '.svg': '矢量图标',
+  '.txt': '文本文件',
+}
+
+/** First comment or heading of a file, as written by its author. */
+function firstRemark(content) {
   if (typeof content !== 'string' || !content) return ''
-  const title = /<title>([^<]{1,200})<\/title>/i.exec(content)
-  if (title && title[1].trim()) return clip(title[1])
-  const lines = content.split(/\r?\n/).slice(0, 24)
-  for (const raw of lines) {
+  for (const raw of content.split(/\r?\n/).slice(0, 24)) {
     const line = raw.trim()
     if (!line) continue
     if (/^<!doctype/i.test(line)) continue
@@ -69,9 +85,37 @@ function purposeOf(content) {
     if (comment && comment[1]) return clip(comment[1])
     const heading = /^#{1,6}\s+(.+)$/.exec(line)
     if (heading) return clip(heading[1])
-    return clip(line)
+    return ''
   }
   return ''
+}
+
+/**
+ * One-line Chinese purpose for a generated file: its own Chinese comment or
+ * heading when it has one, else a type label derived from the extension and a
+ * few structural tells (DSH module halves, readme, locale copy, tests).
+ */
+function purposeOf(content, path) {
+  const name = String(path || '').toLowerCase().split(/[\\/]/).pop() || ''
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot) : ''
+  const body = typeof content === 'string' ? content : ''
+  const base = TYPE_PURPOSE[ext] || '源代码文件'
+
+  const remark = firstRemark(body)
+  if (remark && /[\u4e00-\u9fff]/.test(remark)) return clip(remark)
+
+  if (name === 'readme.md') return '项目说明文档'
+  if (/(^|[\\/])locale[\\/]/.test(String(path || '').toLowerCase())) return '本地化文案：界面标题与描述'
+  if (/\.(test|spec)\.|^test[-.]/.test(name)) return '测试脚本'
+  if (/licen[cs]e|copying/.test(name)) return '开源许可证'
+  if (ext === '.html') {
+    const title = /<title>([^<]{1,200})<\/title>/i.exec(body)
+    return title && title[1].trim() ? clip('HTML 页面：' + title[1].trim()) : 'HTML 页面'
+  }
+  if (ext === '.js' && /__ModuleLoader__/.test(body)) return 'DSH 浏览器端插件模块'
+  if (ext === '.js' && /sessionProjections|export\s+const\s+inject/.test(body)) return 'DSH 宿主端插件模块'
+  return base
 }
 
 /** Parse one tool call's raw JSON arguments without throwing on partial input. */
@@ -105,7 +149,7 @@ function recordFile(state, args, content) {
   const entry = {
     path,
     action: previous ? 'update' : 'create',
-    purpose: (previous ? previous.purpose : '') || purposeOf(content),
+    purpose: (previous ? previous.purpose : '') || purposeOf(content, path),
     tokens,
     turn: state.turn,
     step: state.step,
