@@ -211,7 +211,9 @@ window.__ModuleLoader__.load({
 .bs-ftable{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);column-gap:10px}
 .bs-fh{padding-bottom:4px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.2));font-size:10.5px;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary)}
 .bs-fc{display:flex;align-items:flex-start;padding:5px 0;border-bottom:1px dashed var(--dsw-alias-border-l1,rgba(128,128,128,.16));font-size:11.5px;line-height:1.4;min-width:0}
-.bs-fname{align-items:center;gap:5px;overflow:hidden}
+.bs-fname{flex-direction:column;gap:1px;overflow:hidden}
+.bs-fname .bs-file-path{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bs-file-meta{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--dsw-alias-label-tertiary)}
 .bs-fwhy{color:var(--dsw-alias-label-tertiary);word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .bs-file-act{flex:none;padding:0 4px;border-radius:3px;background:var(--dsw-alias-card-tile-fill,rgba(128,128,128,.12));font-size:9.5px;color:var(--dsw-alias-label-secondary)}
 .bs-file-act.new{color:var(--dsw-alias-state-business-primary,#3b82f6)}
@@ -536,11 +538,12 @@ window.__ModuleLoader__.load({
               h('div', { className: 'bs-fh' }, t('files.col.name')),
               h('div', { className: 'bs-fh' }, t('files.col.purpose')),
               files.slice().reverse().map((file, index) => h(React.Fragment, { key: index },
-                h('div', { className: 'bs-fc bs-fname' },
-                  h('span', { className: 'bs-file-act ' + (file.action === 'create' ? 'new' : 'edit') },
-                    file.action === 'create' ? t('files.create') : t('files.update')),
-                  h('span', { className: 'bs-file-path', title: file.path }, shortPath(file.path)),
-                  h('span', { className: 'bs-file-tok' }, fmtTokens(file.tokens))),
+                h('div', { className: 'bs-fc bs-fname', title: file.path },
+                  h('span', { className: 'bs-file-path' }, shortPath(file.path)),
+                  h('span', { className: 'bs-file-meta' },
+                    h('span', { className: 'bs-file-act ' + (file.action === 'create' ? 'new' : 'edit') },
+                      file.action === 'create' ? t('files.create') : t('files.update')),
+                    h('span', { className: 'bs-file-tok' }, fmtTokens(file.tokens)))),
                 h('div', { className: 'bs-fc bs-fwhy', title: file.path }, file.purpose || t('files.noPurpose')))))
             : h('div', { className: 'bs-empty' }, t('files.empty'))),
 
