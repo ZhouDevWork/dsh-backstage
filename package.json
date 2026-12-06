@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-backstage",
-  "version": "0.5.0",
-  "description": "Session backstage panel: live plan progress, current and next step, token usage, and context events in the right sidebar.",
+  "version": "0.5.1",
+  "description": "Right-sidebar backstage panel for DeepSeek Harness sessions: plan progress with done/remaining counts, the step running now and the next one, files written with a Chinese one-line purpose, every tool call with its command, token usage with cache hit rate, and recent context events.",
   "type": "module",
   "license": "MIT",
   "keywords": [
@@ -28,6 +28,8 @@
     "./locale/zh.json": "./locale/zh.json"
   },
   "files": [
+    "assets/icon-180.png",
+    "assets/icon-512.png",
     "index.js",
     "client.js",
     "cordis.patch.yml",

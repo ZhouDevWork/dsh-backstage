@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Backstage",
-    "description": "Right-sidebar panel with session overview, plan progress, current and next step, token usage, and context events."
+    "description": "Right-sidebar backstage panel: plan progress with done/remaining counts, the step running now and the next one, files written with a one-line Chinese purpose, every tool call with its command, token usage with cache hit rate, and recent context events."
   }
 }

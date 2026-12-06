@@ -1,5 +1,8 @@
 # dsh-backstage
 
+<p align="center"><img src="assets/icon-180.png" width="96" alt="dsh-backstage"></p>
+
+
 DeepSeek Harness（DSH）插件：把当前会话的「后台状态」做成一个可视化面板，放进右侧栏随时看。
 
 > A DSH plugin that puts the session's backstage state — plan progress, current/next step, token usage, context events — into the right sidebar.
