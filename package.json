@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-backstage",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Right-sidebar backstage panel for DeepSeek Harness sessions: plan progress with done/remaining counts, the step running now and the next one, files written with a Chinese one-line purpose, every tool call with its command, token usage with cache hit rate, and recent context events.",
   "type": "module",
   "license": "MIT",
@@ -21,23 +21,25 @@
     "url": "https://github.com/ZhouDevWork/dsh-backstage/issues"
   },
   "exports": {
-    ".": "./index.js",
-    "./client": "./client.js",
-    "./icon": "./icon.svg",
+    ".": "./src/index.js",
+    "./client": "./src/client.js",
+    "./icon": "./assets/icon.svg",
     "./locale/en.json": "./locale/en.json",
     "./locale/zh.json": "./locale/zh.json"
   },
   "files": [
+    "src/index.js",
+    "src/client.js",
+    "assets/icon.svg",
     "assets/icon-180.png",
     "assets/icon-512.png",
-    "index.js",
-    "client.js",
     "cordis.patch.yml",
-    "icon.svg",
-    "LICENSE",
-    "README.md",
     "locale/en.json",
-    "locale/zh.json"
+    "locale/zh.json",
+    "docs/",
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md"
   ],
   "dsh": {
     "bundle": {
