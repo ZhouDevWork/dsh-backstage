@@ -208,7 +208,7 @@ window.__ModuleLoader__.load({
 .bs-cleared{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-card-tile-fill,rgba(128,128,128,.1))}
 .bs-cleared-h{font-size:12px;color:var(--dsw-alias-label-primary)}
 .bs-cleared-s{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
-.bs-ftable{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);column-gap:10px}
+.bs-ftable{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);column-gap:8px;width:100%}
 .bs-fh{padding-bottom:4px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.2));font-size:10.5px;letter-spacing:.02em;color:var(--dsw-alias-label-tertiary)}
 .bs-fc{display:flex;align-items:flex-start;padding:5px 0;border-bottom:1px dashed var(--dsw-alias-border-l1,rgba(128,128,128,.16));font-size:11.5px;line-height:1.4;min-width:0}
 .bs-fname{flex-direction:column;gap:1px;overflow:hidden}
@@ -251,11 +251,15 @@ window.__ModuleLoader__.load({
     function ensureStyle() {
       if (typeof document === 'undefined') return;
       const id = 'dsh-backstage-style';
-      if (document.getElementById(id)) return;
-      const el = document.createElement('style');
-      el.id = id;
-      el.textContent = CSS;
-      document.head.appendChild(el);
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElement('style');
+        el.id = id;
+        document.head.appendChild(el);
+      }
+      // Hot reloads keep the old <style> node: always resync its text so a
+      // refreshed module never inherits the previous version's rules.
+      if (el.textContent !== CSS) el.textContent = CSS;
     }
 
     // ------------------------------------------------------------- helpers --

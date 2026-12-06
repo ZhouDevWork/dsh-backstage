@@ -56,10 +56,15 @@ function clip(text) {
  */
 function purposeOf(content) {
   if (typeof content !== 'string' || !content) return ''
-  const lines = content.split(/\r?\n/).slice(0, 16)
+  const title = /<title>([^<]{1,200})<\/title>/i.exec(content)
+  if (title && title[1].trim()) return clip(title[1])
+  const lines = content.split(/\r?\n/).slice(0, 24)
   for (const raw of lines) {
     const line = raw.trim()
     if (!line) continue
+    if (/^<!doctype/i.test(line)) continue
+    if (/^<\/?(?:html|head|body|meta|link|div|span|section|main|script|style|p|ul|li|table|tr|td)\b/i.test(line)) continue
+    if (/^[<>{}()[\];,.|&]+$/.test(line)) continue
     const comment = /^(?:\/\/+|\/\*+|\*+|#+|--+|<!--)\s*(.*?)\s*(?:\*+\/|-->)?$/.exec(line)
     if (comment && comment[1]) return clip(comment[1])
     const heading = /^#{1,6}\s+(.+)$/.exec(line)
