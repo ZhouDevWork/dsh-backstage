@@ -43,12 +43,21 @@ window.__ModuleLoader__.load({
       'label.unknown': '—',
       'progress.summary': '已完成 {done} / {total}',
       'progress.remaining': '剩余 {n} 项',
-      'progress.empty': '本会话还没有任务清单，智能体会在执行多步任务时自动建立。',
+      'progress.empty': '还没有任何轮次：发出第一条消息后，这里会按轮次自动记录进度。',
+      'progress.plan': '任务清单',
+      'progress.auto': '按轮次自动识别',
+      'progress.autoHint': '未建立任务清单，进度按你的每一轮请求自动生成；智能体建立清单后自动切换。',
+      'progress.turnItem': '第 {turn} 轮',
       'exec.now': '正在执行',
       'exec.next': '下一步',
       'exec.idle': '空闲，等待新指令',
       'exec.wait': '等待模型响应…',
       'exec.none': '没有待办步骤',
+      'exec.afterTurn': '本轮结束后等待你的新指令',
+      'exec.position': '第 {index} / {total} 项',
+      'exec.positionTurns': '第 {index} / {total} 轮',
+      'exec.turnSteps': '本回合已执行 {n} 步',
+      'exec.planDone': '整体完成 {pct}%',
       'token.uncached': '未缓存输入',
       'token.cacheRead': '缓存读取',
       'token.cacheWrite': '缓存写入',
@@ -86,12 +95,21 @@ window.__ModuleLoader__.load({
       'label.unknown': '—',
       'progress.summary': '{done} of {total} done',
       'progress.remaining': '{n} left',
-      'progress.empty': 'No plan yet. The agent builds one when a task needs several steps.',
+      'progress.empty': 'No turns yet — once you send the first message, progress follows the turns.',
+      'progress.plan': 'Plan',
+      'progress.auto': 'Tracked by turn',
+      'progress.autoHint': 'No plan is set, so progress follows each of your turns; it switches back as soon as the agent builds one.',
+      'progress.turnItem': 'Turn {turn}',
       'exec.now': 'Running now',
       'exec.next': 'Up next',
       'exec.idle': 'Idle, waiting for instructions',
       'exec.wait': 'Waiting for the model…',
       'exec.none': 'Nothing queued',
+      'exec.afterTurn': 'Waiting for your next instruction after this turn',
+      'exec.position': 'Item {index} of {total}',
+      'exec.positionTurns': 'Turn {index} of {total}',
+      'exec.turnSteps': '{n} steps in this turn',
+      'exec.planDone': '{pct}% of the plan done',
       'token.uncached': 'Input (uncached)',
       'token.cacheRead': 'Cache read',
       'token.cacheWrite': 'Cache write',
@@ -157,6 +175,13 @@ window.__ModuleLoader__.load({
 .bs-line-v{min-width:0;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .bs-line.p .bs-line-v{color:var(--dsw-alias-label-primary)}
 .bs-empty{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
+.bs-hint{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-caption,var(--dsw-alias-label-tertiary))}
+.bs-now{display:flex;flex-direction:column;gap:4px;margin-top:3px}
+.bs-now-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.bs-now-k{font-variant-numeric:tabular-nums}
+.bs-now-v{font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.bs-now-foot{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.bs-src{flex:none;padding:0 5px;border-radius:var(--dsw-radius-xs,4px);background:var(--dsw-alias-card-tile-fill,rgba(128,128,128,.12));font-size:10px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--dsw-alias-label-tertiary)}
 .bs-act{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 6px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer}
 .bs-act:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));color:var(--dsw-alias-label-primary)}
 .bs-act:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,#3b82f6);outline-offset:1px}
@@ -208,6 +233,49 @@ window.__ModuleLoader__.load({
       return Array.isArray(value) ? value : [];
     }
 
+    /**
+     * The plan the panel shows. An agent-authored `todos` list wins; without
+     * one the panel tracks the conversation instead, so a session that never
+     * called the todo tool still gets progress, a current step and a next
+     * step: every turn is one task, finished turns are done, and the last
+     * turn counts as running while the session is.
+     */
+    function derivePlan(todos, outline, running, t) {
+      const authored = clampList(todos);
+      if (authored.length) {
+        return {
+          source: 'todos',
+          items: authored.map((item) => ({ content: item.content, status: item.status })),
+        };
+      }
+      const turns = clampList(outline);
+      const last = turns.length - 1;
+      return {
+        source: 'turns',
+        items: turns.map((turn, index) => ({
+          content: turn.prompt && turn.prompt.trim()
+            ? turn.prompt
+            : t('progress.turnItem', { turn: turn.turn }),
+          status: turn.response
+            ? 'completed'
+            : (running && index === last ? 'in_progress' : 'pending'),
+        })),
+      };
+    }
+
+    /** Steps executed inside the turn being watched, by diffing the session counter. */
+    const stepBaselines = new Map();
+    function turnStepCount(sessionId, turn, steps) {
+      const key = String(sessionId) + '#' + String(turn);
+      if (stepBaselines.size > 400) stepBaselines.clear();
+      const base = stepBaselines.get(key);
+      if (base === undefined || steps < base) {
+        stepBaselines.set(key, steps);
+        return 0;
+      }
+      return steps - base;
+    }
+
     function Card(props) {
       return h('section', { className: 'bs-card' },
         h('div', { className: 'bs-h' },
@@ -245,10 +313,12 @@ window.__ModuleLoader__.load({
       const outline = props.useProjection('turnOutline');
       const running = props.useSession((snapshot) => snapshot.running);
 
-      const list = clampList(todos);
+      const plan = derivePlan(todos, outline, running, t);
+      const list = plan.items;
       const total = list.length;
       const done = list.filter((item) => item.status === 'completed').length;
       const current = list.find((item) => item.status === 'in_progress');
+      const currentIndex = list.findIndex((item) => item.status === 'in_progress');
       const next = list.find((item) => item.status === 'pending');
       const pct = total ? Math.round((done / total) * 100) : 0;
 
@@ -272,10 +342,15 @@ window.__ModuleLoader__.load({
       const sessionShort = typeof props.sessionId === 'string' ? props.sessionId.slice(0, 8) : t('label.unknown');
       const turns = stats && typeof stats.turns === 'number' ? stats.turns : 0;
       const steps = stats && typeof stats.steps === 'number' ? stats.steps : 0;
+      const lastTurn = events.length ? events[events.length - 1] : null;
+      const turnSteps = running && lastTurn
+        ? turnStepCount(props.sessionId, lastTurn.turn, steps)
+        : 0;
 
       const currentText = current ? current.content
         : (running ? t('exec.wait') : t('exec.idle'));
-      const nextText = next ? next.content : t('exec.none');
+      const nextText = next ? next.content
+        : (running ? t('exec.afterTurn') : t('exec.idle'));
 
       const barClass = 'bs-bar' + (ctxPct >= 90 ? ' full' : ctxPct >= 70 ? ' warn' : '');
 
@@ -292,7 +367,8 @@ window.__ModuleLoader__.load({
             return h('li', { key: index, className: 'bs-todo ' + state, title: item.content },
               h('span', { className: 'mark', 'aria-hidden': true }, mark),
               h('span', null, item.content));
-          })))
+          })),
+          plan.source === 'turns' ? h('div', { className: 'bs-hint' }, t('progress.autoHint')) : null)
         : h('div', { className: 'bs-empty' }, t('progress.empty'));
 
       return h('div', { className: 'bs-root' },
@@ -305,12 +381,25 @@ window.__ModuleLoader__.load({
             h('span', { className: 'bs-chip mono', title: props.sessionId }, sessionShort),
             h('span', { className: 'bs-chip' }, t('label.turns') + ' ' + turns + ' · ' + t('label.steps') + ' ' + steps))),
 
-        h(Card, { title: t('section.progress') }, todosSection),
+        h(Card, {
+          title: t('section.progress'),
+          meta: total ? (plan.source === 'turns' ? t('progress.auto') : t('progress.plan')) : null,
+        }, todosSection),
 
         h(Card, { title: t('section.exec') },
           h('div', { className: 'bs-step' },
             h('span', { className: 'bs-step-k' }, t('exec.now')),
-            h('span', { className: 'bs-step-v' + (current ? '' : ' muted') }, currentText)),
+            h('span', { className: 'bs-step-v' + (current ? '' : ' muted') }, currentText),
+            current
+              ? h('div', { className: 'bs-now' },
+                h('div', { className: 'bs-now-row' },
+                  h('span', { className: 'bs-now-k' }, plan.source === 'turns'
+                    ? t('exec.positionTurns', { index: currentIndex + 1, total })
+                    : t('exec.position', { index: currentIndex + 1, total })),
+                  h('span', { className: 'bs-now-v' }, t('exec.planDone', { pct }))),
+                h('div', { className: 'bs-bar' }, h('i', { style: { width: pct + '%' } })),
+                turnSteps ? h('div', { className: 'bs-now-foot' }, t('exec.turnSteps', { n: turnSteps })) : null)
+              : null),
           h('div', { className: 'bs-step' },
             h('span', { className: 'bs-step-k' }, t('exec.next')),
             h('span', { className: 'bs-step-v' + (next ? '' : ' muted') }, nextText))),
@@ -370,8 +459,10 @@ window.__ModuleLoader__.load({
     function BackstageAction(props) {
       const t = props.t;
       const todos = props.useProjection('todos');
+      const outline = props.useProjection('turnOutline');
       const running = props.useSession((snapshot) => snapshot.running);
-      const list = clampList(todos);
+      const plan = derivePlan(todos, outline, running, t);
+      const list = plan.items;
       const done = list.filter((item) => item.status === 'completed').length;
       return h('button', {
         type: 'button',
