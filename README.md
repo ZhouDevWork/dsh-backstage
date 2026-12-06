@@ -9,8 +9,8 @@ DeepSeek Harness（DSH）插件：把当前会话的「后台状态」做成一�
 | 区域 | 显示什么 | 数据来源 |
 | --- | --- | --- |
 | 基本信息 | 会话标题、运行/空闲、模型（provider · model · 推理强度）、session、轮次/步骤、耗时 | `title` `modelSelection` `sessionStats` `useSession` |
-| 进度 | `已完成 X / Y`、剩余 N 项、进度条、逐条任务 ✓ / ◐ / ○；没有任务清单时按轮次自动生成（右上角标注来源） | `todos`，回退 `turnOutline` |
-| 执行中 & 下一步 | 正在执行：in_progress 任务，并附它的进度（`第 k / n 项`、整体完成度条、`本回合已执行 N 步`），没有进行中任务时为「等待模型响应」/「空闲」；下一步：首个 pending 任务，没有则「本轮结束后等待你的新指令」/「空闲」 | `todos` / `turnOutline` + `sessionStats` + running |
+| 进度（分布） | 分布进度：一个任务一段的总览条（已完成实心 / 进行中闪烁 / 未开始暗色），下面每条任务自带进度条与百分比（`100%` / `进行中` / `0%`）；顶部仍是 `已完成 X / Y` 与剩余 N 项。没有任务清单时按轮次自动生成（右上角标注来源） | `todos`，回退 `turnOutline` |
+| 执行中 & 下一步 | 正在执行：**此刻的实时操作**——`正在调用工具 bash（第 2 步）` / `模型正在生成（第 3 步）`，来自插件自带的宿主投影；并附 `第 k / n 项`、整体完成百分比、`本回合已执行 N 步`，没有进行中任务时为「等待模型响应」/「空闲」。下一步：首个 pending 任务，没有则「本轮结束后等待你的新指令」/「空闲」 | `backstageActivity`（宿主折叠 step/tool 事件）+ `todos` / `turnOutline` + `sessionStats` + running |
 | Token 统计 | 未命中输入 / 输出 / 缓存写 / 缓存读 / 合计、缓存命中率、上下文窗口占用条（≥70% 变黄、≥90% 变红） | `tokenUsage` `contextPressure` |
 | 上下文事件 | 最近 8 轮用户提问 + 助手回复摘要（倒序，2 行截断） | `turnOutline` |
 
@@ -77,7 +77,7 @@ plugin_manager action=remove_bundle target="@local/dsh-backstage"
 
 插件是**零构建**的纯 JS 浏览器模块：`client.js` 直接通过 `window.__ModuleLoader__.load({ id, factory })` 注册，React 由 DSH 客户端提供，不需要打包器。
 
-- `index.js` — 宿主半（空实现，面板完全在浏览器侧）。
+- `index.js` — 宿主半：把每个会话的 `turn/start`、`step/start`、`tool/call`、`tool/result`、`turn/end` 折成一个 `backstageActivity` 投影（`{ turn, step, phase: 'thinking'|'tool'|'idle', tool }`），浏览器侧用它显示「此刻在做什么」；注册失败时面板自动退回仅进度模式。
 - `client.js` — 全部逻辑：注册 tab 类型 `backstage`、面板 body、表头按钮。
 - `locale/en.json`、`locale/zh.json` — 插件市场展示用的标题与描述。
 - `cordis.patch.yml` — bundle 插入行。
@@ -90,7 +90,7 @@ plugin_manager action=remove_bundle target="@local/dsh-backstage"
 dsh-backstage/
 ├── package.json
 ├── cordis.patch.yml
-├── index.js          # host half (no-op)
+├── index.js          # host half: folds step/tool events into backstageActivity
 ├── client.js         # browser module: tab type + panel + header action
 ├── icon.svg
 ├── locale/

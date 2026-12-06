@@ -58,6 +58,11 @@ window.__ModuleLoader__.load({
       'exec.positionTurns': '第 {index} / {total} 轮',
       'exec.turnSteps': '本回合已执行 {n} 步',
       'exec.planDone': '整体完成 {pct}%',
+      'exec.opTool': '正在调用工具 {tool}（第 {step} 步）',
+      'exec.opToolPlain': '正在调用工具 {tool}',
+      'exec.opThinking': '模型正在生成（第 {step} 步）',
+      'exec.opThinkingPlain': '模型正在生成回复',
+      'progress.running': '进行中',
       'token.uncached': '未缓存输入',
       'token.cacheRead': '缓存读取',
       'token.cacheWrite': '缓存写入',
@@ -110,6 +115,11 @@ window.__ModuleLoader__.load({
       'exec.positionTurns': 'Turn {index} of {total}',
       'exec.turnSteps': '{n} steps in this turn',
       'exec.planDone': '{pct}% of the plan done',
+      'exec.opTool': 'Running tool {tool} (step {step})',
+      'exec.opToolPlain': 'Running tool {tool}',
+      'exec.opThinking': 'Model is generating (step {step})',
+      'exec.opThinkingPlain': 'Model is generating a reply',
+      'progress.running': 'running',
       'token.uncached': 'Input (uncached)',
       'token.cacheRead': 'Cache read',
       'token.cacheWrite': 'Cache write',
@@ -181,6 +191,19 @@ window.__ModuleLoader__.load({
 .bs-now-k{font-variant-numeric:tabular-nums}
 .bs-now-v{font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
 .bs-now-foot{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.bs-seg{display:flex;gap:2px;height:6px;margin-bottom:2px}
+.bs-seg>i{flex:1 1 0;min-width:4px;border-radius:2px;background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.25))}
+.bs-seg>i.done{background:var(--dsw-alias-state-business-primary,#3b82f6)}
+.bs-seg>i.now{background:var(--dsw-alias-state-business-primary,#3b82f6);animation:bs-pulse 1.2s ease-in-out infinite}
+.bs-todo-row{display:flex;align-items:flex-start;gap:6px;width:100%}
+.bs-todo-text{flex:1 1 auto;min-width:0}
+.bs-todo-pct{flex:none;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:10.5px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
+.bs-todo.now .bs-todo-pct{color:var(--dsw-alias-state-business-primary,#3b82f6)}
+.bs-todo-bar{height:4px;margin:3px 0 0 18px;border-radius:2px;overflow:hidden;background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.18))}
+.bs-todo-bar>i{display:block;height:100%;border-radius:2px;background:var(--dsw-alias-state-business-primary,#3b82f6)}
+.bs-todo-bar.done>i{opacity:.55}
+.bs-todo-bar.now>i{width:35%;animation:bs-slide 1.4s ease-in-out infinite}
+@keyframes bs-slide{0%{transform:translateX(-100%)}100%{transform:translateX(285%)}}
 .bs-src{flex:none;padding:0 5px;border-radius:var(--dsw-radius-xs,4px);background:var(--dsw-alias-card-tile-fill,rgba(128,128,128,.12));font-size:10px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--dsw-alias-label-tertiary)}
 .bs-act{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 6px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;cursor:pointer}
 .bs-act:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.14));color:var(--dsw-alias-label-primary)}
@@ -311,6 +334,7 @@ window.__ModuleLoader__.load({
       const usage = props.useProjection('tokenUsage');
       const pressure = props.useProjection('contextPressure');
       const outline = props.useProjection('turnOutline');
+      const activity = props.useProjection('backstageActivity');
       const running = props.useSession((snapshot) => snapshot.running);
 
       const plan = derivePlan(todos, outline, running, t);
@@ -347,27 +371,52 @@ window.__ModuleLoader__.load({
         ? turnStepCount(props.sessionId, lastTurn.turn, steps)
         : 0;
 
-      const currentText = current ? current.content
-        : (running ? t('exec.wait') : t('exec.idle'));
+      const live = activity && typeof activity === 'object' ? activity : null;
+      const liveStep = live && typeof live.step === 'number' && live.step > 0 ? live.step : 0;
+      const opText = !running
+        ? (current ? current.content : t('exec.idle'))
+        : live && live.phase === 'tool'
+          ? (liveStep
+            ? t('exec.opTool', { tool: live.tool || t('label.unknown'), step: liveStep })
+            : t('exec.opToolPlain', { tool: live.tool || t('label.unknown') }))
+          : live && live.phase === 'thinking'
+            ? (liveStep ? t('exec.opThinking', { step: liveStep }) : t('exec.opThinkingPlain'))
+            : (current ? current.content : t('exec.wait'));
+
+      const currentText = opText;
       const nextText = next ? next.content
         : (running ? t('exec.afterTurn') : t('exec.idle'));
 
       const barClass = 'bs-bar' + (ctxPct >= 90 ? ' full' : ctxPct >= 70 ? ' warn' : '');
 
+      const segments = total
+        ? h('div', { className: 'bs-seg', 'aria-hidden': true }, list.map((item, index) => h('i', {
+          key: index,
+          className: item.status === 'completed' ? 'done' : item.status === 'in_progress' ? 'now' : '',
+        })))
+        : null;
+
+      const todoRow = (item, index) => {
+        const state = item.status === 'completed' ? 'done'
+          : item.status === 'in_progress' ? 'now' : 'next';
+        const mark = state === 'done' ? '✓' : state === 'now' ? '◐' : '○';
+        const pctText = state === 'done' ? '100%' : state === 'now' ? t('progress.running') : '0%';
+        return h('li', { key: index, className: 'bs-todo ' + state },
+          h('div', { className: 'bs-todo-row', title: item.content },
+            h('span', { className: 'mark', 'aria-hidden': true }, mark),
+            h('span', { className: 'bs-todo-text' }, item.content),
+            h('span', { className: 'bs-todo-pct' }, pctText)),
+          h('div', { className: 'bs-todo-bar ' + state },
+            h('i', { style: state === 'done' ? { width: '100%' } : state === 'pending' ? { width: '0%' } : undefined })));
+      };
+
       const todosSection = total
         ? h(React.Fragment, null,
-          h('div', { className: 'bs-bar' }, h('i', { style: { width: pct + '%' } })),
+          segments,
           h('div', { className: 'bs-kv' },
             h('span', { className: 'bs-k' }, t('progress.summary', { done, total })),
             h('span', { className: 'bs-v' }, t('progress.remaining', { n: total - done }))),
-          h('ul', { className: 'bs-todos' }, list.map((item, index) => {
-            const state = item.status === 'completed' ? 'done'
-              : item.status === 'in_progress' ? 'now' : 'next';
-            const mark = state === 'done' ? '✓' : state === 'now' ? '◐' : '○';
-            return h('li', { key: index, className: 'bs-todo ' + state, title: item.content },
-              h('span', { className: 'mark', 'aria-hidden': true }, mark),
-              h('span', null, item.content));
-          })),
+          h('ul', { className: 'bs-todos' }, list.map(todoRow)),
           plan.source === 'turns' ? h('div', { className: 'bs-hint' }, t('progress.autoHint')) : null)
         : h('div', { className: 'bs-empty' }, t('progress.empty'));
 
@@ -389,7 +438,7 @@ window.__ModuleLoader__.load({
         h(Card, { title: t('section.exec') },
           h('div', { className: 'bs-step' },
             h('span', { className: 'bs-step-k' }, t('exec.now')),
-            h('span', { className: 'bs-step-v' + (current ? '' : ' muted') }, currentText),
+            h('span', { className: 'bs-step-v' + (running || current ? '' : ' muted') }, currentText),
             current
               ? h('div', { className: 'bs-now' },
                 h('div', { className: 'bs-now-row' },
@@ -397,7 +446,6 @@ window.__ModuleLoader__.load({
                     ? t('exec.positionTurns', { index: currentIndex + 1, total })
                     : t('exec.position', { index: currentIndex + 1, total })),
                   h('span', { className: 'bs-now-v' }, t('exec.planDone', { pct }))),
-                h('div', { className: 'bs-bar' }, h('i', { style: { width: pct + '%' } })),
                 turnSteps ? h('div', { className: 'bs-now-foot' }, t('exec.turnSteps', { n: turnSteps })) : null)
               : null),
           h('div', { className: 'bs-step' },
