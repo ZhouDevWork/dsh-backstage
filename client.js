@@ -30,6 +30,13 @@ window.__ModuleLoader__.load({
       'section.info': '基本信息',
       'section.progress': '进度',
       'section.exec': '执行情况',
+      'section.files': '生成文件',
+      'files.count': '{n} 个 · 约 {tokens}',
+      'files.create': '新建',
+      'files.update': '修改',
+      'files.empty': '本会话还没有写入文件。',
+      'progress.cleared': '任务已全部完成，清单已自动清除',
+      'progress.clearedHint': '本次 {total} 项全部完成；下一次任务开始时会重新生成清单。',
       'section.tokens': 'Token 统计',
       'section.events': '上下文事件',
       'status.running': '运行中',
@@ -87,6 +94,13 @@ window.__ModuleLoader__.load({
       'section.info': 'Overview',
       'section.progress': 'Progress',
       'section.exec': 'Execution',
+      'section.files': 'Files',
+      'files.count': '{n} files · ~{tokens}',
+      'files.create': 'new',
+      'files.update': 'edit',
+      'files.empty': 'No files written in this session yet.',
+      'progress.cleared': 'Every task is done; the list was cleared',
+      'progress.clearedHint': 'All {total} tasks finished; a new list appears with the next task.',
       'section.tokens': 'Tokens',
       'section.events': 'Context events',
       'status.running': 'Running',
@@ -185,6 +199,18 @@ window.__ModuleLoader__.load({
 .bs-line-v{min-width:0;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .bs-line.p .bs-line-v{color:var(--dsw-alias-label-primary)}
 .bs-empty{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-tertiary)}
+.bs-cleared{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:var(--dsw-radius-sm,6px);background:var(--dsw-alias-card-tile-fill,rgba(128,128,128,.1))}
+.bs-cleared-h{font-size:12px;color:var(--dsw-alias-label-primary)}
+.bs-cleared-s{font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.bs-files{display:flex;flex-direction:column;gap:7px}
+.bs-file{display:flex;flex-direction:column;gap:2px;padding-bottom:7px;border-bottom:1px dashed var(--dsw-alias-border-l1,rgba(128,128,128,.2))}
+.bs-file:last-child{padding-bottom:0;border-bottom:0}
+.bs-file-row{display:flex;align-items:center;gap:6px}
+.bs-file-act{flex:none;padding:0 4px;border-radius:3px;background:var(--dsw-alias-card-tile-fill,rgba(128,128,128,.12));font-size:9.5px;color:var(--dsw-alias-label-secondary)}
+.bs-file-act.new{color:var(--dsw-alias-state-business-primary,#3b82f6)}
+.bs-file-path{flex:1 1 auto;min-width:0;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:11.5px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bs-file-tok{flex:none;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:10.5px;color:var(--dsw-alias-label-tertiary)}
+.bs-file-why{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .bs-hint{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-caption,var(--dsw-alias-label-tertiary))}
 .bs-now{display:flex;flex-direction:column;gap:4px;margin-top:3px}
 .bs-now-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:11px;color:var(--dsw-alias-label-secondary)}
@@ -286,6 +312,41 @@ window.__ModuleLoader__.load({
       };
     }
 
+    /**
+     * Advance a written todo list by the work the session actually finished:
+     * every turn that ended after the list was written completes its head item.
+     * Keeps one open item while the session still runs.
+     */
+    function advancePlan(items, live, running) {
+      if (!items || !items.length) return items;
+      if (!live || typeof live.todoTurn !== 'number' || typeof live.lastEndedTurn !== 'number') return items;
+      const stale = live.lastEndedTurn - live.todoTurn;
+      if (stale <= 0) return items;
+      const open = items.filter((item) => item.status !== 'completed').length;
+      const cap = running ? Math.max(open - 1, 0) : open;
+      let left = Math.min(stale, cap);
+      const next = items.map((item) => {
+        if (left > 0 && item.status !== 'completed') {
+          left -= 1;
+          return { content: item.content, status: 'completed' };
+        }
+        return item;
+      });
+      if (running && !next.some((item) => item.status === 'in_progress') && next.some((item) => item.status === 'pending')) {
+        const index = next.findIndex((item) => item.status === 'pending');
+        next[index] = { content: next[index].content, status: 'in_progress' };
+      }
+      return next;
+    }
+
+    /** Shortest readable form of an absolute file path. */
+    function shortPath(path) {
+      const text = String(path);
+      const parts = text.split(/[\\/]/).filter(Boolean);
+      if (parts.length <= 2) return parts.join('/');
+      return parts.slice(-2).join('/');
+    }
+
     /** Steps executed inside the turn being watched, by diffing the session counter. */
     const stepBaselines = new Map();
     function turnStepCount(sessionId, turn, steps) {
@@ -338,13 +399,17 @@ window.__ModuleLoader__.load({
       const running = props.useSession((snapshot) => snapshot.running);
 
       const plan = derivePlan(todos, outline, running, t);
-      const list = plan.items;
+      const live = activity && typeof activity === 'object' ? activity : null;
+      const list = advancePlan(plan.items, live, running);
       const total = list.length;
       const done = list.filter((item) => item.status === 'completed').length;
       const current = list.find((item) => item.status === 'in_progress');
       const currentIndex = list.findIndex((item) => item.status === 'in_progress');
       const next = list.find((item) => item.status === 'pending');
       const pct = total ? Math.round((done / total) * 100) : 0;
+      const files = live && Array.isArray(live.files) ? live.files : [];
+      const filesTokens = files.reduce((sum, file) => sum + (typeof file.tokens === 'number' ? file.tokens : 0), 0);
+      const cleared = total > 0 && done === total && !running;
 
       const used = usage || {};
       const cacheable = (used.uncachedInputTokens || 0) + (used.cacheReadTokens || 0) + (used.cacheWriteTokens || 0);
@@ -371,7 +436,6 @@ window.__ModuleLoader__.load({
         ? turnStepCount(props.sessionId, lastTurn.turn, steps)
         : 0;
 
-      const live = activity && typeof activity === 'object' ? activity : null;
       const liveStep = live && typeof live.step === 'number' && live.step > 0 ? live.step : 0;
       const opText = !running
         ? (current ? current.content : t('exec.idle'))
@@ -411,13 +475,17 @@ window.__ModuleLoader__.load({
       };
 
       const todosSection = total
-        ? h(React.Fragment, null,
-          segments,
-          h('div', { className: 'bs-kv' },
-            h('span', { className: 'bs-k' }, t('progress.summary', { done, total })),
-            h('span', { className: 'bs-v' }, t('progress.remaining', { n: total - done }))),
-          h('ul', { className: 'bs-todos' }, list.map(todoRow)),
-          plan.source === 'turns' ? h('div', { className: 'bs-hint' }, t('progress.autoHint')) : null)
+        ? (cleared
+          ? h('div', { className: 'bs-cleared' },
+            h('div', { className: 'bs-cleared-h' }, t('progress.cleared')),
+            h('div', { className: 'bs-cleared-s' }, t('progress.clearedHint', { done, total })))
+          : h(React.Fragment, null,
+            segments,
+            h('div', { className: 'bs-kv' },
+              h('span', { className: 'bs-k' }, t('progress.summary', { done, total })),
+              h('span', { className: 'bs-v' }, t('progress.remaining', { n: total - done }))),
+            h('ul', { className: 'bs-todos' }, list.map(todoRow)),
+            plan.source === 'turns' ? h('div', { className: 'bs-hint' }, t('progress.autoHint')) : null))
         : h('div', { className: 'bs-empty' }, t('progress.empty'));
 
       return h('div', { className: 'bs-root' },
@@ -451,6 +519,20 @@ window.__ModuleLoader__.load({
           h('div', { className: 'bs-step' },
             h('span', { className: 'bs-step-k' }, t('exec.next')),
             h('span', { className: 'bs-step-v' + (next ? '' : ' muted') }, nextText))),
+
+        h(Card, {
+          title: t('section.files'),
+          meta: files.length ? t('files.count', { n: files.length, tokens: fmtTokens(filesTokens) }) : null,
+        },
+          files.length
+            ? h('div', { className: 'bs-files' }, files.slice().reverse().map((file, index) => h('div', { key: index, className: 'bs-file' },
+              h('div', { className: 'bs-file-row' },
+                h('span', { className: 'bs-file-act ' + (file.action === 'create' ? 'new' : 'edit') },
+                  file.action === 'create' ? t('files.create') : t('files.update')),
+                h('span', { className: 'bs-file-path', title: file.path }, shortPath(file.path)),
+                h('span', { className: 'bs-file-tok' }, fmtTokens(file.tokens))),
+              file.purpose ? h('div', { className: 'bs-file-why' }, file.purpose) : null)))
+            : h('div', { className: 'bs-empty' }, t('files.empty'))),
 
         h(Card, {
           title: t('section.tokens'),
