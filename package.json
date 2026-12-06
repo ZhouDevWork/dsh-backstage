@@ -1,7 +1,7 @@
 {
   "name": "@local/dsh-backstage",
-  "version": "0.5.2",
-  "description": "Right-sidebar backstage panel for DeepSeek Harness sessions: plan progress with done/remaining counts, the step running now and the next one, files written with a Chinese one-line purpose, every tool call with its command, token usage with cache hit rate, and recent context events.",
+  "version": "0.5.3",
+  "description": "右侧栏后台面板：任务进度（已完成/剩余）、正在执行的步骤与下一步、生成文件及中文作用、后台工具调用与具体指令、Token 统计与缓存命中率、上下文事件。",
   "type": "module",
   "license": "MIT",
   "keywords": [
