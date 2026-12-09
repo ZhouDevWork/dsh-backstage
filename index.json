@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "title": {
+    "en": "ZhouDevWork plugins",
+    "zh": "ZhouDevWork 插件"
+  },
+  "description": {
+    "en": "Plugins by ZhouDevWork for DeepSeek Harness.",
+    "zh": "ZhouDevWork 写的 DeepSeek Harness 插件。"
+  },
+  "plugins": [
+    {
+      "name": "dsh-backstage",
+      "title": {
+        "en": "Backstage",
+        "zh": "后台任务"
+      },
+      "description": {
+        "en": "Right-sidebar backstage panel: plan progress with done and remaining counts, files written with a one-line Chinese purpose, every tool call with its command, token usage with cache hit rate, live step time, and recent context events.",
+        "zh": "右侧栏后台面板：任务进度与已完成/剩余数量、正在执行的步骤与下一步、每次写入的文件及中文作用说明、每次工具调用的具体指令、Token 用量与缓存命中率、当前步骤用时、最近的上下文事件。"
+      },
+      "icon": "https://raw.githubusercontent.com/ZhouDevWork/dsh-backstage/main/assets/icon-180.png",
+      "author": "ZhouDevWork",
+      "homepage": "https://github.com/ZhouDevWork/dsh-backstage",
+      "repository": {
+        "url": "https://github.com/ZhouDevWork/dsh-backstage"
+      },
+      "metadata": {
+        "keywords": [
+          "backstage",
+          "progress",
+          "tokens",
+          "panel",
+          "sidebar"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1796838858,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/ZhouDevWork/dsh-backstage",
+            "commit": "2a83cc3ef4cb5fbf4f4f331f2c8fe97183c07738"
+          }
+        }
+      ]
+    }
+  ]
+}
