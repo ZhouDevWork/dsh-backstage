@@ -71,6 +71,11 @@ window.__ModuleLoader__.load({
       'exec.position': '第 {index} / {total} 项',
       'exec.positionTurns': '第 {index} / {total} 轮',
       'exec.turnSteps': '本回合已执行 {n} 步',
+      'exec.elapsed': '本步已执行 {time}',
+      'progress.more': '…还有 {n} 项未显示',
+      'files.more': '还有 {n} 个文件',
+      'tools.more': '还有 {n} 次调用',
+      'tools.failed': '失败',
       'exec.planDone': '整体完成 {pct}%',
       'exec.opTool': '正在调用工具 {tool}（第 {step} 步）',
       'exec.opToolPlain': '正在调用工具 {tool}',
@@ -143,6 +148,11 @@ window.__ModuleLoader__.load({
       'exec.position': 'Item {index} of {total}',
       'exec.positionTurns': 'Turn {index} of {total}',
       'exec.turnSteps': '{n} steps in this turn',
+      'exec.elapsed': 'Step running for {time}',
+      'progress.more': '…{n} more items not shown',
+      'files.more': '{n} more files',
+      'tools.more': '{n} more calls',
+      'tools.failed': 'failed',
       'exec.planDone': '{pct}% of the plan done',
       'exec.opTool': 'Running tool {tool} (step {step})',
       'exec.opToolPlain': 'Running tool {tool}',
@@ -237,6 +247,7 @@ window.__ModuleLoader__.load({
 .bs-tool.error .bs-tool-dot{background:var(--dsw-alias-state-error-primary,#ef4444)}
 .bs-tool-name{flex:none;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:10.5px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-card-tile-fill);border-radius:3px;padding:0 4px;line-height:16px}
 .bs-tool-detail{flex:1 1 auto;min-width:0;font-size:11.5px;color:var(--dsw-alias-label-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bs-tool-bad{flex:none;font-size:10px;color:var(--dsw-alias-state-error-primary)}
 .bs-tool-step{flex:none;font-family:var(--dsw-font-mono,ui-monospace,monospace);font-size:10px;color:var(--dsw-alias-label-caption)}
 .bs-file-why{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .bs-hint{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-caption,var(--dsw-alias-label-tertiary))}
@@ -265,6 +276,14 @@ window.__ModuleLoader__.load({
 .bs-act svg{display:block;flex:none}
 .bs-act-count{font-family:var(--dsw-font-mono,ui-monospace,monospace);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
 .bs-act.live .bs-act-count{color:var(--dsw-alias-state-business-primary,#3b82f6)}
+.bs-more{margin-top:2px}
+.bs-more>summary{display:list-item;cursor:pointer;font-size:10.5px;line-height:1.6;color:var(--dsw-alias-label-tertiary);list-style:none}
+.bs-more>summary::-webkit-details-marker{display:none}
+.bs-more>summary::before{content:'▸ '}
+.bs-more[open]>summary::before{content:'▾ '}
+.bs-more>summary:hover{color:var(--dsw-alias-label-secondary)}
+.bs-ftable>.bs-more{grid-column:1 / -1}
+.bs-ftable-inner,.bs-tools-inner{margin-top:2px}
 `;
 
     function ensureStyle() {
@@ -379,6 +398,22 @@ window.__ModuleLoader__.load({
       return parts.slice(-2).join('/');
     }
 
+    /**
+     * Seconds the current step has been running, re-read once a second while
+     * the session is live so the panel does not look frozen during a long
+     * model call. Returns 0 when nothing is timed.
+     */
+    function useElapsed(startedAt, running) {
+      const [now, setNow] = React.useState(() => Date.now());
+      React.useEffect(() => {
+        if (!running || !startedAt) return undefined;
+        const id = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(id);
+      }, [running, startedAt]);
+      if (!running || !startedAt) return 0;
+      return Math.max(0, now - startedAt);
+    }
+
     /** Steps executed inside the turn being watched, by diffing the session counter. */
     const stepBaselines = new Map();
     function turnStepCount(sessionId, turn, steps) {
@@ -469,6 +504,20 @@ window.__ModuleLoader__.load({
       const turnSteps = running && lastTurn
         ? turnStepCount(props.sessionId, lastTurn.turn, steps)
         : 0;
+      const elapsed = useElapsed(live && running ? live.stepStartedAt : 0, running);
+
+      // Long sessions must not render thousands of rows: the plan shows a
+      // window around the item running now, the gauge keeps the tail.
+      const PLAN_WINDOW = 14;
+      const SEGMENT_CAP = 48;
+      const anchorIndex = currentIndex >= 0 ? currentIndex : Math.max(0, total - 1);
+      const windowStart = Math.max(0, Math.min(
+        anchorIndex - Math.floor(PLAN_WINDOW / 2),
+        Math.max(0, total - PLAN_WINDOW)));
+      const visiblePlan = list.slice(windowStart, windowStart + PLAN_WINDOW);
+      const hiddenBefore = windowStart;
+      const hiddenAfter = Math.max(0, total - windowStart - visiblePlan.length);
+      const segmentItems = total > SEGMENT_CAP ? list.slice(-SEGMENT_CAP) : list;
 
       const liveStep = live && typeof live.step === 'number' && live.step > 0 ? live.step : 0;
       const opText = !running
@@ -490,7 +539,7 @@ window.__ModuleLoader__.load({
       const barClass = 'bs-bar' + (ctxPct >= 90 ? ' full' : ctxPct >= 70 ? ' warn' : '');
 
       const segments = total
-        ? h('div', { className: 'bs-seg', 'aria-hidden': true }, list.map((item, index) => h('i', {
+        ? h('div', { className: 'bs-seg', 'aria-hidden': true }, segmentItems.map((item, index) => h('i', {
           key: index,
           className: item.status === 'completed' ? 'done' : item.status === 'in_progress' ? 'now' : '',
         })))
@@ -520,9 +569,67 @@ window.__ModuleLoader__.load({
             h('div', { className: 'bs-kv' },
               h('span', { className: 'bs-k' }, t('progress.summary', { done, total })),
               h('span', { className: 'bs-v' }, t('progress.remaining', { n: total - done }))),
-            h('ul', { className: 'bs-todos' }, list.map(todoRow)),
+            h('ul', { className: 'bs-todos' },
+              hiddenBefore
+                ? h('li', { className: 'bs-hint' }, t('progress.more', { n: hiddenBefore }))
+                : null,
+              visiblePlan.map((item, offset) => todoRow(item, windowStart + offset)),
+              hiddenAfter
+                ? h('li', { className: 'bs-hint' }, t('progress.more', { n: hiddenAfter }))
+                : null),
             plan.source === 'turns' ? h('div', { className: 'bs-hint' }, t('progress.autoHint')) : null))
         : h('div', { className: 'bs-empty' }, t('progress.empty'));
+
+      const FILE_PREVIEW = 8;
+      const TOOL_PREVIEW = 8;
+
+      const fileCells = (file, key) => h(React.Fragment, { key },
+        h('div', { className: 'bs-fc bs-fname', title: file.path },
+          h('span', { className: 'bs-file-path' }, shortPath(file.path)),
+          h('span', { className: 'bs-file-meta' },
+            h('span', { className: 'bs-file-act ' + (file.action === 'create' ? 'new' : 'edit') },
+              file.action === 'create' ? t('files.create') : t('files.update')),
+            h('span', { className: 'bs-file-tok' }, fmtTokens(file.tokens)))),
+        h('div', { className: 'bs-fc bs-fwhy', title: file.path }, file.purpose || t('files.noPurpose')));
+
+      const fileTable = () => {
+        const rows = files.slice().reverse();
+        const head = rows.slice(0, FILE_PREVIEW);
+        const rest = rows.slice(FILE_PREVIEW);
+        return h('div', { className: 'bs-ftable' },
+          h('div', { className: 'bs-fh' }, t('files.col.name')),
+          h('div', { className: 'bs-fh' }, t('files.col.purpose')),
+          head.map(fileCells),
+          rest.length
+            ? h('details', { key: 'more', className: 'bs-more' },
+              h('summary', null, t('files.more', { n: rest.length })),
+              h('div', { className: 'bs-ftable bs-ftable-inner' }, rest.map(fileCells)))
+            : null);
+      };
+
+      const toolRow = (tool, key) => h('div', {
+        key,
+        className: 'bs-tool ' + (tool.status === 'running' ? 'running' : tool.status === 'error' ? 'error' : 'done'),
+        title: tool.error ? (tool.detail ? tool.detail + '\n' : '') + tool.error : tool.detail,
+      },
+        h('span', { className: 'bs-tool-dot', 'aria-hidden': true }),
+        h('span', { className: 'bs-tool-name' }, tool.name),
+        h('span', { className: 'bs-tool-detail' }, tool.detail || ''),
+        tool.status === 'error' ? h('span', { className: 'bs-tool-bad' }, t('tools.failed')) : null,
+        tool.step ? h('span', { className: 'bs-tool-step' }, t('tools.step', { step: tool.step })) : null);
+
+      const toolList = () => {
+        const rows = tools.slice().reverse();
+        const head = rows.slice(0, TOOL_PREVIEW);
+        const rest = rows.slice(TOOL_PREVIEW);
+        return h('div', { className: 'bs-tools' },
+          head.map(toolRow),
+          rest.length
+            ? h('details', { key: 'more', className: 'bs-more' },
+              h('summary', null, t('tools.more', { n: rest.length })),
+              h('div', { className: 'bs-tools bs-tools-inner' }, rest.map(toolRow)))
+            : null);
+      };
 
       return h('div', { className: 'bs-root' },
         h('header', { className: 'bs-head' },
@@ -551,7 +658,8 @@ window.__ModuleLoader__.load({
                     : t('exec.position', { index: currentIndex + 1, total })),
                   h('span', { className: 'bs-now-v' }, t('exec.planDone', { pct }))),
                 turnSteps ? h('div', { className: 'bs-now-foot' }, t('exec.turnSteps', { n: turnSteps })) : null)
-              : null),
+              : null,
+            elapsed ? h('div', { className: 'bs-now-foot' }, t('exec.elapsed', { time: fmtDuration(elapsed) })) : null),
           h('div', { className: 'bs-step' },
             h('span', { className: 'bs-step-k' }, t('exec.next')),
             h('span', { className: 'bs-step-v' + (next ? '' : ' muted') }, nextText))),
@@ -561,17 +669,7 @@ window.__ModuleLoader__.load({
           meta: files.length ? t('files.count', { n: files.length, tokens: fmtTokens(filesTokens) }) : null,
         },
           files.length
-            ? h('div', { className: 'bs-ftable' },
-              h('div', { className: 'bs-fh' }, t('files.col.name')),
-              h('div', { className: 'bs-fh' }, t('files.col.purpose')),
-              files.slice().reverse().map((file, index) => h(React.Fragment, { key: index },
-                h('div', { className: 'bs-fc bs-fname', title: file.path },
-                  h('span', { className: 'bs-file-path' }, shortPath(file.path)),
-                  h('span', { className: 'bs-file-meta' },
-                    h('span', { className: 'bs-file-act ' + (file.action === 'create' ? 'new' : 'edit') },
-                      file.action === 'create' ? t('files.create') : t('files.update')),
-                    h('span', { className: 'bs-file-tok' }, fmtTokens(file.tokens)))),
-                h('div', { className: 'bs-fc bs-fwhy', title: file.path }, file.purpose || t('files.noPurpose')))))
+            ? fileTable()
             : h('div', { className: 'bs-empty' }, t('files.empty'))),
 
         h(Card, {
@@ -579,15 +677,7 @@ window.__ModuleLoader__.load({
           meta: tools.length ? t('tools.count', { n: tools.length }) : null,
         },
           tools.length
-            ? h('div', { className: 'bs-tools' }, tools.slice().reverse().map((tool, index) => h('div', {
-              key: index,
-              className: 'bs-tool ' + (tool.status === 'running' ? 'running' : tool.status === 'error' ? 'error' : 'done'),
-              title: tool.detail,
-            },
-              h('span', { className: 'bs-tool-dot', 'aria-hidden': true }),
-              h('span', { className: 'bs-tool-name' }, tool.name),
-              h('span', { className: 'bs-tool-detail' }, tool.detail || ''),
-              tool.step ? h('span', { className: 'bs-tool-step' }, t('tools.step', { step: tool.step })) : null)))
+            ? toolList()
             : h('div', { className: 'bs-empty' }, t('tools.empty'))),
 
         h(Card, {
@@ -646,9 +736,10 @@ window.__ModuleLoader__.load({
       const t = props.t;
       const todos = props.useProjection('todos');
       const outline = props.useProjection('turnOutline');
+      const activity = props.useProjection('backstageActivity');
       const running = props.useSession((snapshot) => snapshot.running);
       const plan = derivePlan(todos, outline, running, t);
-      const list = plan.items;
+      const list = advancePlan(plan.items, activity, running);
       const done = list.filter((item) => item.status === 'completed').length;
       return h('button', {
         type: 'button',

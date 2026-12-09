@@ -35,6 +35,8 @@ const EMPTY = Object.freeze({
   phase: 'idle',
   tool: null,
   stepTokens: Object.freeze({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
+  stepStartedAt: null,
+  toolStartedAt: null,
   files: Object.freeze([]),
   tools: Object.freeze([]),
   todoTurn: null,
@@ -76,10 +78,14 @@ const TYPE_PURPOSE = {
   '.txt': '文本文件',
 }
 
+/** Characters inspected when a file explains itself; writes can be megabytes. */
+const SCAN_LIMIT = 4000
+
 /** First comment or heading of a file, as written by its author. */
 function firstRemark(content) {
   if (typeof content !== 'string' || !content) return ''
-  for (const raw of content.split(/\r?\n/).slice(0, 24)) {
+  const head = content.length > SCAN_LIMIT ? content.slice(0, SCAN_LIMIT) : content
+  for (const raw of head.split(/\r?\n/).slice(0, 24)) {
     const line = raw.trim()
     if (!line) continue
     if (/^<!doctype/i.test(line)) continue
@@ -114,17 +120,48 @@ function purposeOf(content, path) {
   if (/\.(test|spec)\.|^test[-.]/.test(name)) return '测试脚本'
   if (/licen[cs]e|copying/.test(name)) return '开源许可证'
   if (ext === '.html') {
-    const title = /<title>([^<]{1,200})<\/title>/i.exec(body)
+    const title = /<title>([^<]{1,200})<\/title>/i.exec(body.length > SCAN_LIMIT ? body.slice(0, SCAN_LIMIT) : body)
     return title && title[1].trim() ? clip('HTML 页面：' + title[1].trim()) : 'HTML 页面'
   }
-  if (ext === '.js' && /__ModuleLoader__/.test(body)) return 'DSH 浏览器端插件模块'
-  if (ext === '.js' && /sessionProjections|export\s+const\s+inject/.test(body)) return 'DSH 宿主端插件模块'
+  const probe = body.length > SCAN_LIMIT ? body.slice(0, SCAN_LIMIT) : body
+  if (ext === '.js' && /__ModuleLoader__/.test(probe)) return 'DSH 浏览器端插件模块'
+  if (ext === '.js' && /sessionProjections|export\s+const\s+inject/.test(probe)) return 'DSH 宿主端插件模块'
   return base
 }
 
 
 /** Longest detail line kept for one tool call, in characters. */
 const TOOL_LIMIT = 160
+
+/**
+ * Wall-clock milliseconds of one session event, used to time the step that is
+ * running now. Session events carry either epoch milliseconds or an ISO time.
+ */
+function eventTime(event) {
+  const raw = event && event.time
+  if (typeof raw === 'number' && isFinite(raw)) return raw
+  if (typeof raw === 'string') {
+    const parsed = Date.parse(raw)
+    if (!isNaN(parsed)) return parsed
+  }
+  return Date.now()
+}
+
+/** Readable text out of a failed tool result. */
+function errorText(error) {
+  if (!error) return ''
+  if (typeof error === 'string') return error
+  if (typeof error === 'object') {
+    if (typeof error.message === 'string' && error.message) return error.message
+    if (typeof error.code === 'string' && error.code) return error.code
+    try {
+      return JSON.stringify(error)
+    } catch {
+      return ''
+    }
+  }
+  return String(error)
+}
 
 /** Clamp one tool detail line. */
 function clipTool(text) {
@@ -192,10 +229,10 @@ function toolDetail(name, args) {
 }
 
 /** Push one tool call into the ledger; re-running the same call replaces it. */
-function recordTool(state, data) {
+function recordTool(state, data, args) {
   const id = typeof data.callId === 'string' && data.callId ? data.callId : null
   const name = typeof data.name === 'string' && data.name ? data.name : 'tool'
-  const detail = toolDetail(name, parseArguments(data.arguments))
+  const detail = toolDetail(name, args)
   const entry = {
     id,
     name,
@@ -214,12 +251,13 @@ function settleTool(state, data) {
   const id = typeof data.callId === 'string' ? data.callId : null
   const failed = data.isError === true || (data.error !== undefined && data.error !== null)
   const status = failed ? 'error' : 'ok'
+  const error = failed ? clipTool(errorText(data.error)) : ''
   let changed = false
   const tools = state.tools.map((tool) => {
     if (changed) return tool
     if (id ? tool.id === id : tool.status === 'running') {
       changed = true
-      return { ...tool, status }
+      return error ? { ...tool, status, error } : { ...tool, status }
     }
     return tool
   })
@@ -283,6 +321,8 @@ function fold(state, event) {
         phase: 'thinking',
         tool: null,
         stepTokens: EMPTY.stepTokens,
+        stepStartedAt: eventTime(event),
+        toolStartedAt: null,
       }
     case 'step/start':
       return {
@@ -292,6 +332,8 @@ function fold(state, event) {
         phase: 'thinking',
         tool: null,
         stepTokens: EMPTY.stepTokens,
+        stepStartedAt: eventTime(event),
+        toolStartedAt: null,
       }
     case 'assistant/message': {
       const usage = data.usage
@@ -307,20 +349,23 @@ function fold(state, event) {
       }
     }
     case 'tool/call': {
+      // Parse the arguments once: a write can carry megabytes of content.
+      const args = parseArguments(data.arguments)
       const named = {
         ...state,
         turn: data.turn ?? state.turn,
         step: data.step ?? state.step,
         phase: 'tool',
         tool: typeof data.name === 'string' && data.name ? data.name : null,
+        toolStartedAt: eventTime(event),
       }
-      const withTool = { ...named, tools: recordTool(named, data) }
-      const content = writtenContent(parseArguments(data.arguments))
-      return content === null ? withTool : recordFile(withTool, parseArguments(data.arguments), content)
+      const withTool = { ...named, tools: recordTool(named, data, args) }
+      const content = writtenContent(args)
+      return content === null ? withTool : recordFile(withTool, args, content)
     }
     case 'tool/result': {
       const tools = settleTool(state, data)
-      const base = state.phase === 'idle' ? state : { ...state, phase: 'thinking', tool: null }
+      const base = state.phase === 'idle' ? state : { ...state, phase: 'thinking', tool: null, toolStartedAt: null }
       return tools === state.tools ? base : { ...base, tools }
     }
     case 'step/end':
